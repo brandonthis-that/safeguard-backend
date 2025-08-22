@@ -1,0 +1,118 @@
+const winston = require('winston');
+const path = require('path');
+const fs = require('fs');
+
+// Ensure logs directory exists
+const logsDir = path.join(process.cwd(), 'logs');
+if (!fs.existsSync(logsDir)) {
+  fs.mkdirSync(logsDir, { recursive: true });
+}
+
+// Define log format
+const logFormat = winston.format.combine(
+  winston.format.timestamp({
+    format: 'YYYY-MM-DD HH:mm:ss'
+  }),
+  winston.format.errors({ stack: true }),
+  winston.format.json(),
+  winston.format.printf(({ timestamp, level, message, stack, ...meta }) => {
+    let log = `${timestamp} [${level.toUpperCase()}]: ${message}`;
+    
+    if (Object.keys(meta).length > 0) {
+      log += ` ${JSON.stringify(meta)}`;
+    }
+    
+    if (stack) {
+      log += `\n${stack}`;
+    }
+    
+    return log;
+  })
+);
+
+// Create logger instance
+const logger = winston.createLogger({
+  level: process.env.LOG_LEVEL || 'info',
+  format: logFormat,
+  defaultMeta: { 
+    service: 'safeguard-backend',
+    environment: process.env.NODE_ENV || 'development'
+  },
+  transports: [
+    // Console transport
+    new winston.transports.Console({
+      format: winston.format.combine(
+        winston.format.colorize(),
+        winston.format.simple()
+      )
+    }),
+    
+    // File transport for all logs
+    new winston.transports.File({
+      filename: path.join(logsDir, 'combined.log'),
+      maxsize: 5242880, // 5MB
+      maxFiles: 5,
+      tailable: true
+    }),
+    
+    // File transport for error logs only
+    new winston.transports.File({
+      filename: path.join(logsDir, 'error.log'),
+      level: 'error',
+      maxsize: 5242880, // 5MB
+      maxFiles: 5,
+      tailable: true
+    })
+  ]
+});
+
+// Add request logging middleware
+logger.stream = {
+  write: (message) => {
+    logger.info(message.trim());
+  }
+};
+
+// Log uncaught exceptions and unhandled rejections
+logger.exceptions.handle(
+  new winston.transports.File({
+    filename: path.join(logsDir, 'exceptions.log'),
+    maxsize: 5242880, // 5MB
+    maxFiles: 5
+  })
+);
+
+logger.rejections.handle(
+  new winston.transports.File({
+    filename: path.join(logsDir, 'rejections.log'),
+    maxsize: 5242880, // 5MB
+    maxFiles: 5
+  })
+);
+
+// Helper methods for different log levels
+logger.startup = (message, meta = {}) => {
+  logger.info(`🚀 ${message}`, { ...meta, type: 'startup' });
+};
+
+logger.security = (message, meta = {}) => {
+  logger.warn(`🔒 ${message}`, { ...meta, type: 'security' });
+};
+
+logger.database = (message, meta = {}) => {
+  logger.info(`🗄️ ${message}`, { ...meta, type: 'database' });
+};
+
+logger.api = (message, meta = {}) => {
+  logger.info(`🌐 ${message}`, { ...meta, type: 'api' });
+};
+
+logger.audit = (message, meta = {}) => {
+  logger.info(`📋 ${message}`, { ...meta, type: 'audit' });
+};
+
+logger.emergency = (message, meta = {}) => {
+  logger.error(`🚨 ${message}`, { ...meta, type: 'emergency' });
+};
+
+module.exports = logger;
